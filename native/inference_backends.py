@@ -51,8 +51,11 @@ class TensorRTBackend(InferenceBackend):
     def prepare(self,shape):self.model.prepare(shape)
     def synchronize(self):
         import torch
-        torch.cuda.synchronize()
-    def close(self):self.model=None
+        torch.cuda.current_stream().synchronize()
+    def close(self):
+        if getattr(self, 'model', None) is not None:
+            self.model.release_context()
+            self.model = None
 
 class OnnxBackend(InferenceBackend):
     def __init__(self,provider='CPUExecutionProvider'):

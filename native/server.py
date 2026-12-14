@@ -109,12 +109,13 @@ class Renderer:
                        'gpu':'OpenCL','architecture':'unknown','hip':None,
                        **anime4kcpp_service_catalog(ROOT)}
             return
-        configure_miopen_cache(ROOT)
+        if self.backend == 'rocm':
+            configure_miopen_cache(ROOT)
         if self.backend == 'rocm' and sys.platform == 'win32':
             require_rocm_runtime(output_dir=ROOT / 'diagnostics/runtime-preflight')
         import torch
         if not torch.cuda.is_available() or (self.backend == 'rocm' and not torch.version.hip) or (self.backend == 'tensorrt' and torch.version.hip):
-            raise RuntimeError('ROCm GPU indisponível neste Python; não será usado CPU.')
+            raise RuntimeError(f'GPU indisponível para {self.backend} neste Python; não será usado CPU.')
         self.torch = torch
         # Small CPU work only; avoid competing with video decoding.
         torch.set_num_threads(2)
@@ -126,11 +127,22 @@ class Renderer:
         self.registry=build_registry(ROOT)
         self.memory_format = torch.channels_last if os.environ.get('ANIMESCALER_CHANNELS_LAST', '0') == '1' else torch.contiguous_format
         self.use_graph=self.backend=='rocm' and os.environ.get('ANIMESCALER_HIP_GRAPH','1')=='1'
+        if self.backend == 'tensorrt':
+            from rtx_frames import FrameLane
+            self.lane = FrameLane(torch, graphs=os.getenv('ANIMESCALER_TRT_GRAPH') == '1')
         props=torch.cuda.get_device_properties(0)
         registry_backend='torch' if self.backend=='rocm' else 'tensorrt'
         self.info={'protocol':1,'backend':self.backend,'model':'adore','precision':'fp16',
                    'gpu':props.name,'architecture':getattr(props,'gcnArchName',str(torch.cuda.get_device_capability())),
                    'hip':torch.version.hip,**registry_service_catalog(self.registry,registry_backend,ROOT)}
+        if self.backend == 'tensorrt':
+            from rtx_runtime import provider
+            self.info['provider'] = provider()
+            if not self.info['models']:
+                raise RuntimeError('No TensorRT ONNX available. Run npm run setup:models and npm run setup:fp16.')
+            self.info['model'] = 'adore' if 'adore' in self.info['models'] else self.info['models'][0]
+            self.select_model(self.info['model'])
+            return
         for key,value in anime4kcpp_service_catalog(ROOT).items():
             if key in ('models','scales','metadata','revisions'):
                 if key=='models':self.info[key].extend(value)
@@ -150,6 +162,9 @@ class Renderer:
         if name==self.current_model:
             release_inactive_models(self.models,name,release)
             return
+        if hasattr(self, 'lane'):
+            self.lane.reset()
+            self.host_input = self.host_output = None
         self.graph=None;self.shape=None;self.model=None;self.current_model=None
         release_inactive_models(self.models,name,release)
         if name in ANIME4KCPP_MODELS:
@@ -174,6 +189,9 @@ class Renderer:
         return [(shape[3],shape[2]) for shape in missing(nchw)]
 
     def close(self):
+        if hasattr(self, 'lane'):
+            self.lane.reset()
+            self.host_input = self.host_output = None
         self.graph=None;self.shape=None;self.model=None;self.current_model=None;self.external_model=False
         failures=[]
         for model_id,model in list(self.models.items()):
@@ -222,10 +240,12 @@ class Renderer:
             Image.fromarray(self.host_output.numpy(),'RGBA').convert('RGB').save(encoded,format='JPEG',quality=98,subsampling=0)
             return HEADER.pack(0x32435341,frame_id,ow,oh,ow,oh)+encoded.getvalue()
         magic=0x33435341 if transport=='rgb' else MAGIC
-        return HEADER.pack(magic,frame_id,ow,oh,ow,oh)+self.host_output.numpy().tobytes()
+        # One allocation for the wire message. Avoid a second full pixel copy.
+        return b''.join((HEADER.pack(magic,frame_id,ow,oh,ow,oh), memoryview(self.host_output.numpy())))
 
     def render(self, data, model_name='adore', transport='rgba', allow_repeat=False):
         torch = self.torch
+        self.last_gpu = None
         self.select_model(model_name)
         if getattr(self,'last_transport',None)!=transport:
             self.graph=None;self.shape=None;self.last_transport=transport
@@ -263,10 +283,24 @@ class Renderer:
             return body, duration
         # An interrupted computation must never leave reusable stale output.
         self.reusable_frame=False
+        if self.backend == 'tensorrt':
+            if self.last_warmup:
+                self.lane.reset()
+                self.host_input = self.host_output = None
+            self.shape = None
+            meta = self.model.metadata
+            allowed = meta.capture_graph or meta.capture_graph_max_pixels >= height * width
+            stages = self.lane.process(self.model.backend.model, incoming, shape,
+                                       3 if transport == 'rgb' else 4, allowed)
+            self.last_gpu = {**stages, 'graph': self.lane.graph is not None}
+            self.host_input, self.host_output = self.lane.source, self.lane.result
+            self.shape = shape
+            body = self.encode_output(frame_id, ow, oh, transport)
+            self.frame_revision = getattr(self, 'frame_revision', 0) + 1
+            self.reusable_frame = True
+            return body, (time.perf_counter() - started) * 1000
         with torch.inference_mode():
             if shape != self.shape:
-                if self.backend == 'tensorrt':
-                    self.model.prepare((1, 3, height, width))
                 # One size at a time: no unbounded cache when adaptive changes size.
                 self.graph = None
                 self.host_input = torch.empty((height, width, 4), dtype=torch.uint8, pin_memory=True)
@@ -464,7 +498,8 @@ def make_app(renderer, executor, token, port=8766):
                     body, duration = await asyncio.get_running_loop().run_in_executor(executor, renderer.render, *arguments)
                     # Timing is a small separate message; pixels stay binary end-to-end.
                     await socket.send_json({'processingMs': duration, 'warmup': getattr(renderer, 'last_warmup', False),
-                                            'reused':getattr(renderer,'last_reused',False)})
+                                            'reused':getattr(renderer,'last_reused',False),
+                                            **({'gpu': renderer.last_gpu} if getattr(renderer, 'last_gpu', None) else {})})
                     await socket.send_bytes(body)
                     delivered_revision=getattr(renderer,'frame_revision',None)
                 except ValueError as error:
@@ -505,7 +540,7 @@ def make_app_runner(app):
 
 
 async def main():
-    executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='rocm')
+    executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='native')
     renderer=None;runner=None;runner_ready=False
     loop=asyncio.get_running_loop()
     try:
