@@ -4,6 +4,10 @@ Extensão Manifest V3 para upscale de vídeo em Chrome e Edge. Usa WebGPU no nav
 
 **Nenhum peso, checkpoint ou shader de modelo é distribuído neste repositório.** Baixe ativos somente das fontes oficiais abaixo e confira licenças antes de usar. O catálogo mostra rotas declaradas pelo código; disponibilidade depende dos arquivos, runtime, GPU e qualificação indicados.
 
+## NVIDIA RTX no Windows 11
+
+A branch experimental inclui preparação seletiva de engines, medição por eventos CUDA e comparação com CUDA Graphs. O primeiro alvo é a RTX 5060 de 8 GB. A validação física ainda está pendente. Consulte o [roteiro de instalação e qualificação](docs/rtx/GPU-VALIDATION.md) antes de executar `Instalar-RTX.cmd` e `Qualificar-RTX.cmd`. Veja o [estado da implementação](docs/rtx/IMPLEMENTATION-STATUS.md) e o [plano RTX](docs/rtx/MASTER-PLAN.md).
+
 ## Instalação
 
 1. Instale Node.js 20+, Python 3.10+ e Git.

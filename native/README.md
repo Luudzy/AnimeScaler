@@ -12,7 +12,7 @@ Mantenha o terminal aberto. O launcher verifica dependências e informa o que fa
 ## Requisitos por backend
 
 - **ROCm:** Windows com GPU AMD compatível e PyTorch ROCm instalado separadamente. Defina `ANIMESCALER_ROCM_PYTHON` para apontar ao Python desse ambiente. Compatibilidade depende da GPU, driver, versão ROCm e build PyTorch. A rota foi exercitada em hardware AMD específico; não há garantia para toda GPU.
-- **TensorRT:** GPU NVIDIA, CUDA compatível e TensorRT 10.x em ambiente Python separado. A rota está implementada, mas não foi validada em GPU NVIDIA neste projeto.
+- **TensorRT:** GPU NVIDIA, CUDA compatível e TensorRT 10.x em ambiente Python separado. Há adaptadores experimentais para 11.x e TensorRT-RTX, descritos no [roteiro RTX](../docs/rtx/GPU-VALIDATION.md). A rota está implementada, mas não foi validada em GPU NVIDIA neste projeto.
 - **OpenCL:** driver OpenCL instalado. O launcher prepara o ambiente Python e compila o worker Anime4KCPP quando necessário. Primeiro uso precisa de internet e ferramentas de compilação disponíveis.
 - **FSR3 / DirectX 12:** GPU/driver compatível e FidelityFX SDK configurado localmente por `ANIMESCALER_FSR_SDK`. Para o launcher FSR3, configure também `ANIMESCALER_FSR3_PYTHON`. Rota experimental; não há SDK ou DLL incluído.
 - **Anime4KCPP OpenCL isolado:** `Iniciar-OpenCL.cmd` cria `native/.venv-opencl` e instala os pins de `native/requirements-native-host.lock` quando não há um Python definido em `ANIMESCALER_OPENCL_PYTHON`. Não importa PyTorch, ROCm ou TensorRT. O ambiente OpenCL usa apenas suas dependências separadas.
