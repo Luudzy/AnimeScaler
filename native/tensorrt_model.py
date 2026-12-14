@@ -30,6 +30,7 @@ class TensorRTModel:
         self.logger = trt.Logger(trt.Logger.WARNING)
         self.runtime = trt.Runtime(self.logger)
         self.shape = None
+        self.cache_only = False
 
     def profile_cache_path(self, shape):
         return self.profile_cache_paths([shape])[0]
@@ -61,10 +62,10 @@ class TensorRTModel:
             try:
                 engine = self.runtime.deserialize_cuda_engine(path.read_bytes())
             except RuntimeError:
-                if os.environ.get('ANIMESCALER_TRT_BUILD') != '1':
+                if self.cache_only or os.environ.get('ANIMESCALER_TRT_BUILD') != '1':
                     raise
         if engine is None:
-            if os.environ.get('ANIMESCALER_TRT_BUILD') != '1':
+            if self.cache_only or os.environ.get('ANIMESCALER_TRT_BUILD') != '1':
                 raise RuntimeError('Engine TensorRT ausente. Execute native/prepare_tensorrt.py antes de abrir o viewer.')
             builder = trt.Builder(self.logger)
             # TRT 11 is strongly typed by default. Precision comes from ONNX.

@@ -139,6 +139,9 @@ class Renderer:
                 raise RuntimeError('No TensorRT ONNX available. Run npm run setup:models and npm run setup:fp16.')
             self.info['model'] = 'adore' if 'adore' in self.info['models'] else self.info['models'][0]
             self.select_model(self.info['model'])
+            runner = self.model.backend.model
+            self.info.update(providerVersion=runner.trt.__version__, workspaceMiB=runner.workspace,
+                             cudaVersion=torch.version.cuda, graphRequested=self.lane.graphs)
             return
         for key,value in anime4kcpp_service_catalog(ROOT).items():
             if key in ('models','scales','metadata','revisions'):
@@ -174,6 +177,9 @@ class Renderer:
         if name not in self.models:
             self.models[name]=self.registry.load(name,backend='torch' if self.backend=='rocm' else 'tensorrt',
                                                 device='cuda',precision='fp16',memory_format=self.memory_format,root=ROOT)
+        if self.backend == 'tensorrt':
+            # Even an inherited compiler environment cannot enable builds over IPC.
+            self.models[name].backend.model.cache_only = True
         self.graph=None;self.shape=None;self.model=self.models[name];self.current_model=name;self.external_model=False
 
     def missing_profiles(self,name,shapes):

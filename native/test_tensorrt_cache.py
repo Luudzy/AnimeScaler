@@ -84,6 +84,13 @@ class CacheTests(unittest.TestCase):
             self.assertIsNone(model.shape)
             self.assertEqual(builder.build_serialized_network.call_count, 2)
 
+    def test_cache_only_server_refuses_inherited_build_flag(self):
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, ANIMESCALER_TRT_BUILD='1'):
+            model, _ = self.make_model(folder)
+            model.cache_only = True
+            with self.assertRaisesRegex(RuntimeError, 'ausente'):
+                model.prepare((1,3,40,40))
+
     def test_corrupt_cache_is_rejected_without_build_permission(self):
         with tempfile.TemporaryDirectory() as folder:
             model,trt=self.make_model(folder)

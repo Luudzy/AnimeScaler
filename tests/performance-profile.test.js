@@ -25,3 +25,11 @@ test('calibration requires sustained headroom, isolates changed rungs and expire
   assert.equal(restoreProfile({level:NaN,savedAt:1000},2000),0);
   assert.notEqual(profileKey({gpu:'a'}, {model:'adore'},640,360),profileKey({gpu:'b'}, {model:'adore'},640,360));
 });
+
+test('TensorRT provider, graph policy and workspace isolate calibration', () => {
+  const info = {backend:'tensorrt', provider:'tensorrt', providerVersion:'10.13', graphRequested:false, workspaceMiB:512};
+  const key = patch => profileKey({...info,...patch}, {model:'adore'}, 640, 360);
+  for (const change of [{provider:'tensorrt_rtx'}, {graphRequested:true}, {workspaceMiB:256}, {providerVersion:'11.0'}]) {
+    assert.notEqual(key({}), key(change));
+  }
+});

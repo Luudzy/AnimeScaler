@@ -1,6 +1,9 @@
 export function profileKey(info, settings, width, height) {
   const identity = [3, info.backend, info.gpu, info.architecture, info.revisions?.[settings.model],
     settings.model,settings.preset,settings.maxFps,settings.fluidVideo,width,height];
+  if (info.backend === 'tensorrt') {
+    identity.push('rtx-v1', info.provider, info.providerVersion, info.cudaVersion, info.workspaceMiB, info.graphRequested);
+  }
   // Same weights, different execution cost: do not restore the old RealESR
   // downscale rung after enabling exact heads and bounded HIP capture.
   if (info.backend === 'rocm' && settings.model === 'realesr-anime'
