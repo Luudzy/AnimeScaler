@@ -6,7 +6,7 @@ import sys
 import tempfile
 import types
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from tensorrt_model import TensorRTModel
 
@@ -37,6 +37,52 @@ class CacheTests(unittest.TestCase):
                   torch.version.cuda,torch.cuda.get_device_name(),torch.cuda.get_device_capability(),shape]
         key=hashlib.sha256(json.dumps(identity).encode()).hexdigest()
         return model.cache/(key+'.engine')
+
+    def test_strongly_typed_build_binds_before_publish_and_recovers(self):
+        shape = (1, 3, 40, 40)
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, ANIMESCALER_TRT_BUILD='1'):
+            model, trt = self.make_model(folder)
+            trt.__version__ = '11.0'
+            trt.MemoryPoolType = types.SimpleNamespace(WORKSPACE=0)
+            trt.TensorIOMode = types.SimpleNamespace(INPUT=0, OUTPUT=1)
+            trt.float16 = model.torch.float16 = 'fp16'
+            trt.float32 = model.torch.float32 = 'fp32'
+            trt.Builder = Mock()
+            builder = trt.Builder.return_value
+            network = builder.create_network.return_value
+            network.num_inputs = network.num_outputs = 1
+            trt.OnnxParser = Mock()
+            config = builder.create_builder_config.return_value
+            config.create_timing_cache.return_value.serialize.return_value = b'timing'
+            builder.build_serialized_network.return_value = b'valid'
+            model.runtime = Mock()
+            engine = model.runtime.deserialize_cuda_engine.return_value
+            engine.num_io_tensors = 2
+            engine.get_tensor_name.side_effect = ['x','y'].__getitem__
+            engine.get_tensor_mode.side_effect = {'x':0,'y':1}.__getitem__
+            engine.get_tensor_dtype.return_value = trt.float32
+            context = engine.create_execution_context.return_value
+            context.get_tensor_shape.return_value = (1,3,80,80)
+            model.torch.empty = Mock()
+            context.set_tensor_address.return_value = False
+            with self.assertRaisesRegex(RuntimeError, 'binding'):
+                model.prepare(shape)
+            self.assertFalse(model.has_cached_profile(shape))
+            self.assertIsNone(model.shape)
+            context.set_tensor_address.return_value = True
+            model.prepare(shape)
+            builder.create_network.assert_called_with(0)
+            config.set_flag.assert_not_called()
+            self.assertEqual(model.profile_cache_path(shape).read_bytes(), b'valid')
+            self.assertEqual(next(model.cache.glob('*.timing')).read_bytes(), b'timing')
+            model.release_context()
+            with patch.dict(os.environ, ANIMESCALER_TRT_BUILD='0'):
+                model.prepare(shape)
+                with self.assertRaisesRegex(RuntimeError, 'ausente'):
+                    model.prepare((1,3,48,48))
+            self.assertIsNone(model.context)
+            self.assertIsNone(model.shape)
+            self.assertEqual(builder.build_serialized_network.call_count, 2)
 
     def test_corrupt_cache_is_rejected_without_build_permission(self):
         with tempfile.TemporaryDirectory() as folder:

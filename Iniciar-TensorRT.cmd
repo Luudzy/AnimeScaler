@@ -2,7 +2,7 @@
 setlocal
 cd /d "%~dp0"
 if not exist "native\.venv-nvidia\Scripts\python.exe" (
-  echo TensorRT exige GPU NVIDIA e native\.venv-nvidia com PyTorch CUDA, TensorRT 10.x, spandrel, numpy e aiohttp.
+  echo TensorRT exige GPU NVIDIA e native\.venv-nvidia com PyTorch CUDA, TensorRT 10.x ou 11.x, numpy e aiohttp.
   echo Consulte docs\rtx\GPU-VALIDATION.md para instalar e validar na RTX.
   echo O ambiente ROCm nao sera alterado.
   pause

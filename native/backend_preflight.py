@@ -9,7 +9,7 @@ import sys
 
 REQUIRED = {
     'rocm': ('torch', 'spandrel', 'numpy', 'aiohttp'),
-    'tensorrt': ('torch', 'tensorrt', 'spandrel', 'numpy', 'aiohttp'),
+    'tensorrt': ('torch', 'tensorrt', 'numpy', 'aiohttp'),
     'opencl': ('numpy', 'aiohttp', 'idna'),
     'fsr3': ('aiohttp', 'numpy'),
 }
@@ -28,11 +28,11 @@ def backend_issues(backend, python_version, packages, sdk_present=False, opencl_
             errors.append('PyTorch ROCm/HIP build required')
     elif backend == 'tensorrt':
         torch_version = packages.get('torch') or ''
-        if not torch_version or re.search(r'rocm|hip', torch_version, re.IGNORECASE):
+        if not torch_version or re.search(r'rocm|hip|[+]cpu', torch_version, re.IGNORECASE):
             errors.append('PyTorch CUDA build required')
         tensorrt_version = packages.get('tensorrt') or ''
-        if not tensorrt_version.startswith('10.'):
-            errors.append('TensorRT 10.x required')
+        if not tensorrt_version.startswith(('10.', '11.')):
+            errors.append('TensorRT 10.x or 11.x required')
     elif backend == 'fsr3':
         if tuple(python_version[:2]) != (3, 10):
             errors.append('Python 3.10 required for FSR3')

@@ -1,4 +1,4 @@
-"""Optional TensorRT 10.x runner; GPU buffers remain on the PyTorch CUDA stream."""
+"""TensorRT 10, 11 and experimental TensorRT-RTX runner; GPU buffers remain on the PyTorch CUDA stream."""
 import hashlib
 import json
 import os
@@ -67,8 +67,14 @@ class TensorRTModel:
             if os.environ.get('ANIMESCALER_TRT_BUILD') != '1':
                 raise RuntimeError('Engine TensorRT ausente. Execute native/prepare_tensorrt.py antes de abrir o viewer.')
             builder = trt.Builder(self.logger)
-            flag = trt.NetworkDefinitionCreationFlag.STRONGLY_TYPED if self.rtx else trt.NetworkDefinitionCreationFlag.EXPLICIT_BATCH
-            network = builder.create_network(1 << int(flag))
+            # TRT 11 is strongly typed by default. Precision comes from ONNX.
+            legacy = not self.rtx and trt.__version__.startswith('10.')
+            flags = 0
+            if self.rtx:
+                flags = 1 << int(trt.NetworkDefinitionCreationFlag.STRONGLY_TYPED)
+            elif legacy:
+                flags = 1 << int(trt.NetworkDefinitionCreationFlag.EXPLICIT_BATCH)
+            network = builder.create_network(flags)
             parser = trt.OnnxParser(network, self.logger)
             payload = self.path.read_bytes()
             if hashlib.sha256(payload).hexdigest() != model_digest(self.path) or path != self.profile_cache_path(shape):
@@ -86,7 +92,10 @@ class TensorRTModel:
                 config.set_memory_pool_limit(trt.MemoryPoolType.WORKSPACE, self.workspace * MIB)
                 timing_path = self.profile_cache_path(('timing',)).with_suffix('.timing')
                 timing_cache = attach_timing_cache(config, timing_path)
-            if not self.rtx and builder.platform_has_fast_fp16:
+            elif hasattr(config, 'set_compute_capability'):
+                config.num_compute_capabilities = 1
+                config.set_compute_capability(trt.ComputeCapability.CURRENT, 0)
+            if legacy and builder.platform_has_fast_fp16:
                 config.set_flag(trt.BuilderFlag.FP16)
             profile = builder.create_optimization_profile()
             if profile.set_shape(network.get_input(0).name, shape, shape, shape) is False:

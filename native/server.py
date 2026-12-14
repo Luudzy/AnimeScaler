@@ -1,7 +1,6 @@
 """Local Adore FP16 bridge. Run with the existing ROCm Python, not system Python."""
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
-import hashlib
 import json
 import io
 import os
@@ -58,10 +57,8 @@ def registry_service_catalog(registry,backend,root):
         scales[item.id]=item.native_scale
         if state['available']:
             models.append(item.id)
-            digest=hashlib.sha256()
-            with Path(state['artifactPath']).open('rb') as stream:
-                for block in iter(lambda:stream.read(1024*1024),b''):digest.update(block)
-            revisions[item.id]=digest.hexdigest()
+            from rtx_runtime import model_digest
+            revisions[item.id] = model_digest(state['artifactPath'])
     return {'models':models,'scales':scales,'metadata':{item.id:item.to_dict() for item in metadata},
             'revisions':revisions,'modelAvailability':availability}
 

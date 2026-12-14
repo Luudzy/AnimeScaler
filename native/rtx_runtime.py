@@ -20,8 +20,8 @@ def provider():
 def bindings():
     name = provider()
     trt = importlib.import_module(name)
-    if name == 'tensorrt' and not trt.__version__.startswith('10.'):
-        raise RuntimeError('Conventional backend requires TensorRT 10.x')
+    if name == 'tensorrt' and not trt.__version__.startswith(('10.', '11.')):
+        raise RuntimeError('Conventional backend requires TensorRT 10.x or 11.x')
     return trt
 
 
