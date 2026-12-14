@@ -16,7 +16,7 @@ def register_legacy(registry,root):
                  ('animejanai','AnimeJaNai SuperUltraCompact','AnimeJaNai','animejanai-native.npz','2x_AnimeJaNai_HD_V3_SuperUltraCompact_webgpu_fp16.onnx')]
     for name,label,architecture,file,onnx in definitions:
         path=root/'models'/file
-        if not path.exists():continue
+        if not path.exists() and not (root/'models'/onnx).is_file():continue
         def factory(n=name,p=path):
             if n=='adore':
                 import torch

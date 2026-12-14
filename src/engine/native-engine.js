@@ -150,7 +150,7 @@ export class NativeEngine {
        result.available!==(missing.length===0))throw new Error('Resposta de perfil TensorRT inválida.');
     if(missing.length) {
       const commands=missing.map(shape=>`--shape ${shape}`).join(' ');
-      throw new Error(`Perfis TensorRT ausentes para ${this.settings.model}: ${missing.join(', ')}. Execute native/prepare_tensorrt.py ${commands} antes de iniciar a reprodução.`);
+      throw new Error(`Perfis TensorRT ausentes para ${this.settings.model}: ${missing.join(', ')}. Execute native/prepare_tensorrt.py --model ${this.settings.model} ${commands} antes de iniciar a reprodução.`);
     }
   }
   tensorRTProfileShapes() {

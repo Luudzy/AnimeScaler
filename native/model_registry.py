@@ -68,7 +68,8 @@ class ModelRegistry:
             if not artifact.is_file():return {'available':False,'reason':f'Model artifact missing: {artifact.name}','artifactPath':str(artifact)}
             if backend=='tensorrt':
                 if root is None:return {'available':False,'reason':'TensorRT runtime root is unavailable','artifactPath':str(artifact)}
-                try:provider=importlib.util.find_spec('tensorrt') is not None
+                from rtx_runtime import provider as trt_provider
+                try:provider=importlib.util.find_spec(trt_provider()) is not None
                 except (ImportError,ValueError):provider=False
                 if not provider:return {'available':False,'reason':'TensorRT provider is unavailable','artifactPath':str(artifact)}
         else:return {'available':False,'reason':f'Unsupported backend: {backend}','artifactPath':None}
@@ -83,7 +84,9 @@ class ModelRegistry:
         artifact_path=Path(metadata.weights_path) if backend=='torch' and metadata.weights_path else (Path(path) if backend!='torch' else None)
         artifact=None
         if artifact_path is not None:
-            digest=hashlib.sha256(artifact_path.read_bytes()).hexdigest()
+            from rtx_runtime import model_digest
+            digest=(model_digest(artifact_path) if backend=='tensorrt' and name not in self.artifact_validators
+                    else hashlib.sha256(artifact_path.read_bytes()).hexdigest())
             if name in self.artifact_validators:self.artifact_validators[name](artifact_path,digest)
             artifact={'path':str(artifact_path),'sha256':digest,'kind':'weights' if backend=='torch' else 'onnx'}
         if backend=='torch' and factory is not None:engine=TorchBackend(device,precision,memory_format);source=factory
