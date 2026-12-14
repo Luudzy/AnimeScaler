@@ -71,6 +71,12 @@ def installed_packages(backend):
         try:
             versions[name] = metadata.version(name)
         except metadata.PackageNotFoundError:
+            if name == "tensorrt":
+                try:
+                    versions[name] = metadata.version("tensorrt-cu12")
+                    continue
+                except metadata.PackageNotFoundError:
+                    pass
             versions[name] = None
     return versions
 
