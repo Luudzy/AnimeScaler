@@ -13,8 +13,12 @@ for (const key of ['presentationFps', 'aiCoverageMean', 'lowConfidenceRatio', 'h
 for (const key of ['motionCoverage','confidenceCoverage','temporalWeight','unchangedSource',
   'motionCoverageMean','confidenceCoverageMean','temporalWeightMean',
   'sourceFrameMeanMs','workerMeanMs','workerRoundTripMeanMs','workerOverheadMeanMs']) KEYS.add(key);
-const BOUNDARIES={sourceFrameMs:'sourceFrameMeanMs',workerMs:'workerMeanMs',
+const BOUNDARIES={
+  uploadMs:'uploadMeanMs', preMs:'preMeanMs', postMs:'postMeanMs', downloadMs:'downloadMeanMs',
+  processingMs:'processingMeanMs', outsideServerMs:'outsideServerMeanMs', presentationMs:'presentationMeanMs',
+  sourceFrameMs:'sourceFrameMeanMs',workerMs:'workerMeanMs',
   workerRoundTripMs:'workerRoundTripMeanMs',workerOverheadMs:'workerOverheadMeanMs'};
+for (const key of [...Object.values(BOUNDARIES), 'p99Ms']) KEYS.add(key);
 function cleanData(data) {
   return Object.fromEntries(Object.entries(data ?? {}).filter(([key, value]) => KEYS.has(key)
     && (typeof value === 'string' || typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value))))
@@ -160,7 +164,7 @@ export class DiagnosticLog {
         ...(this.repeatKnownFrames?{repeatedFrames:this.repeatedFrames,repeatKnownFrames:this.repeatKnownFrames}:{}),
         responseBytesTotal:this.responseBytesTotal,
         ...stageMeans,meanMs: sorted.reduce((a, b) => a + b, 0) / frames, p50Ms: sorted[Math.ceil(frames * .5) - 1],
-        p95Ms: sorted[Math.ceil(frames * .95) - 1], maxMs: sorted[frames - 1],
+        p95Ms: sorted[Math.ceil(frames * .95) - 1], p99Ms: sorted[Math.ceil(frames * .99) - 1], maxMs: sorted[frames - 1],
       });
       this.started = now;
     }

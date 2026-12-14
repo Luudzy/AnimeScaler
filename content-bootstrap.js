@@ -91,8 +91,12 @@ for (const key of ['presentationFps', 'aiCoverageMean', 'lowConfidenceRatio', 'h
 for (const key of ['motionCoverage','confidenceCoverage','temporalWeight','unchangedSource',
   'motionCoverageMean','confidenceCoverageMean','temporalWeightMean',
   'sourceFrameMeanMs','workerMeanMs','workerRoundTripMeanMs','workerOverheadMeanMs']) KEYS.add(key);
-const BOUNDARIES={sourceFrameMs:'sourceFrameMeanMs',workerMs:'workerMeanMs',
+const BOUNDARIES={
+  uploadMs:'uploadMeanMs', preMs:'preMeanMs', postMs:'postMeanMs', downloadMs:'downloadMeanMs',
+  processingMs:'processingMeanMs', outsideServerMs:'outsideServerMeanMs', presentationMs:'presentationMeanMs',
+  sourceFrameMs:'sourceFrameMeanMs',workerMs:'workerMeanMs',
   workerRoundTripMs:'workerRoundTripMeanMs',workerOverheadMs:'workerOverheadMeanMs'};
+for (const key of [...Object.values(BOUNDARIES), 'p99Ms']) KEYS.add(key);
 function cleanData(data) {
   return Object.fromEntries(Object.entries(data ?? {}).filter(([key, value]) => KEYS.has(key)
     && (typeof value === 'string' || typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value))))
@@ -238,7 +242,7 @@ class DiagnosticLog {
         ...(this.repeatKnownFrames?{repeatedFrames:this.repeatedFrames,repeatKnownFrames:this.repeatKnownFrames}:{}),
         responseBytesTotal:this.responseBytesTotal,
         ...stageMeans,meanMs: sorted.reduce((a, b) => a + b, 0) / frames, p50Ms: sorted[Math.ceil(frames * .5) - 1],
-        p95Ms: sorted[Math.ceil(frames * .95) - 1], maxMs: sorted[frames - 1],
+        p95Ms: sorted[Math.ceil(frames * .95) - 1], p99Ms: sorted[Math.ceil(frames * .99) - 1], maxMs: sorted[frames - 1],
       });
       this.started = now;
     }
@@ -2025,11 +2029,12 @@ function sanitizeNativeStats(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
   const stats = {};
   for (const key of ['inferenceMs', 'captureMs', 'renderMs', 'transportMs', 'workerMs',
+    'processingMs', 'roundTripMs', 'outsideServerMs', 'uploadMs', 'preMs', 'postMs', 'downloadMs',
     'workerRoundTripMs', 'workerOverheadMs', 'responseBytes', 'adaptiveLevel',
     'inputWidth', 'inputHeight', 'outputWidth', 'outputHeight', 'sourceWidth', 'sourceHeight']) {
     if (Number.isFinite(value[key]) && value[key] >= 0) stats[key] = value[key];
   }
-  for (const key of ['warmup', 'reused', 'repeated', 'fluidVideo']) {
+  for (const key of ['cudaGraph', 'warmup', 'reused', 'repeated', 'fluidVideo']) {
     if (typeof value[key] === 'boolean') stats[key] = value[key];
   }
   const enums = {
@@ -2070,6 +2075,15 @@ function pngDataUrlError(dataUrl) {
   if (!encoded.length || encoded.length % 4 || !/^[A-Za-z0-9+/]*={0,2}$/.test(encoded)) return 'SOURCE_NOT_ISOLATED';
   const bytes = encoded.length / 4 * 3 - (encoded.endsWith('==') ? 2 : encoded.endsWith('=') ? 1 : 0);
   return bytes <= MAX_PNG_BYTES ? null : 'FRAME_TOO_LARGE';
+}
+
+// Only after inspectNativePng has bounded and validated the payload.
+function decodePngBytes(encoded) {
+  if (typeof Uint8Array.fromBase64 === 'function') return Uint8Array.fromBase64(encoded);
+  const binary = atob(encoded);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
 }
 
 // Validate IHDR before any browser image decoder can allocate decoded pixels.
@@ -2346,7 +2360,7 @@ class NativeHostClient {
   }
 }
 
-return { MAX_NATIVE_PNG_AXIS, MAX_NATIVE_PNG_PIXELS, MAX_NATIVE_FRAME_WAIT_MS, nativePngDimensionsError, sanitizeNativeStats, pngDataUrlError, inspectNativePng, NativeHostClient };
+return { MAX_NATIVE_PNG_AXIS, MAX_NATIVE_PNG_PIXELS, MAX_NATIVE_FRAME_WAIT_MS, nativePngDimensionsError, sanitizeNativeStats, pngDataUrlError, decodePngBytes, inspectNativePng, NativeHostClient };
 })();
 
 // src/engine/native-inline-engine.js
@@ -2381,6 +2395,8 @@ class NativeInlineEngine {
     this.closed = false;
     this.destroying = null;
     this.operationCount = 0;
+    this.mediaEpoch = 0;
+    this.invalidateMedia = () => { this.mediaEpoch++; };
   }
 
   exclusive(operation, messageType = 'UNKNOWN') {
@@ -2424,6 +2440,7 @@ class NativeInlineEngine {
   async initialize({ video, settings, captureMode = 'direct', presenter, adaptiveLevel = 0 }) {
     if (this.client || this.closed) throw errorWithCode('NATIVE_SESSION_BUSY');
     this.video = video;
+    for (const event of ['seeking', 'emptied', 'loadstart']) video.addEventListener?.(event, this.invalidateMedia);
     this.settings = settings;
     this.captureMode = captureMode;
     this.presenter = presenter;
@@ -2450,10 +2467,15 @@ class NativeInlineEngine {
         if (this.captureCanvas) { this.captureCanvas.width = 1; this.captureCanvas.height = 1; }
         this.captureContext = null;
         this.presenter = null;
+        this.detachMedia();
         this.video = null;
       }
       throw error;
     }
+  }
+
+  detachMedia() {
+    for (const event of ['seeking', 'emptied', 'loadstart']) this.video?.removeEventListener?.(event, this.invalidateMedia);
   }
 
   needsReconfigure(video, adaptiveLevel = this.adaptiveLevel) {
@@ -2481,6 +2503,10 @@ class NativeInlineEngine {
 
   processFrame(video) {
     return this.exclusive(async generation => {
+      const epoch = this.mediaEpoch;
+      const sourceUrl = video.currentSrc;
+      const sameMedia = () => epoch === this.mediaEpoch && video.currentSrc === sourceUrl && !video.seeking;
+      if (!sameMedia()) return { dropped: true };
       const started = performance.now();
       const source = this.capture(video);
       const captureMs = performance.now() - started;
@@ -2489,11 +2515,13 @@ class NativeInlineEngine {
       const output = await this.client.processFrame({ ...source, sequence, mediaTime });
       const received = performance.now();
       if (this.closed || generation !== this.generation) throw staleError(this, 'FRAME_IN', { sequence });
+      if (!sameMedia()) return { dropped: true };
       if (this.presenter) {
-        const isCurrent = () => !this.closed && generation === this.generation;
+        const isCurrent = () => !this.closed && generation === this.generation && sameMedia();
         await this.presenter.presentFrame(output, isCurrent);
       }
       if (this.closed || generation !== this.generation) throw staleError(this, 'FRAME_IN', { sequence });
+      if (!sameMedia()) return { dropped: true };
       const totalMs = performance.now() - started;
       const nativeStats = sanitizeNativeStats(output.stats);
       const stats = { ...nativeStats, totalMs, captureMs,
@@ -2511,6 +2539,7 @@ class NativeInlineEngine {
 
   destroy() {
     if (this.destroying) return this.destroying;
+    this.detachMedia();
     this.closed = true;
     this.generation++;
     const client = this.client;
@@ -2966,7 +2995,7 @@ return { AnimeScalerHud };
 
 // src/content/overlay.js
 const contentModule28 = (() => {
-const { inspectNativePng } = contentModule20;
+const { decodePngBytes, inspectNativePng } = contentModule20;
 
 
 class VideoOverlay {
@@ -3029,9 +3058,7 @@ class VideoOverlay {
         throw Object.assign(new Error(code, { cause: error }), { code });
       }
       const encoded = frame.dataUrl.slice('data:image/png;base64,'.length);
-      const binary = atob(encoded);
-      const bytes = new Uint8Array(binary.length);
-      for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
+      const bytes = decodePngBytes(encoded);
       bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
       if (bitmap.width !== frame.width || bitmap.height !== frame.height) {
         throw Object.assign(new Error('INVALID_PNG_OUTPUT'), { code: 'INVALID_PNG_OUTPUT' });
@@ -3672,6 +3699,11 @@ class AnimeScalerController {
       }
       this.stats = await this.engine.processFrame(this.video);
       if (this.state !== 'running') return;
+      if (this.stats.dropped) {
+        this.overlay?.hide();
+        this.lastRenderedSourceTime = null;
+        return;
+      }
       this.lastRenderedSourceTime=sourceTime;
       if (this.displayTarget?.isConnected && !this.pausedFramePending) this.overlay?.show();
       this.noteProcessedFrame();

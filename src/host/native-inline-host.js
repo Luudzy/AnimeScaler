@@ -3,7 +3,7 @@ import { resolveBackendDescriptor } from '../core/backend-descriptor.js';
 import { normalizeSettings } from '../core/settings.js';
 import { isNativeMessageShape } from '../core/native-protocol.js';
 import { sessionDiagnostic } from '../core/session-diagnostics.js';
-import { inspectNativePng, nativePngDimensionsError, sanitizeNativeStats, MAX_NATIVE_FRAME_WAIT_MS } from '../content/native-host-client.js';
+import { decodePngBytes, inspectNativePng, nativePngDimensionsError, sanitizeNativeStats, MAX_NATIVE_FRAME_WAIT_MS } from '../content/native-host-client.js';
 
 export const MAX_NATIVE_FRAME_BYTES = 16 * 1024 * 1024;
 const PORT_NAME = 'animescaler-native-inline-v1';
@@ -30,8 +30,7 @@ function inspectPng(dataUrl, width, height, limit) {
   const png = inspectNativePng(dataUrl, width, height, limit);
   const encoded = dataUrl.slice(PNG_PREFIX.length);
   // Bound the allocation before decoding; the limit counts binary PNG bytes.
-  const binary = atob(encoded);
-  const bytes = Uint8Array.from(binary, character => character.charCodeAt(0));
+  const bytes = decodePngBytes(encoded);
   return { ...png, bytes };
 }
 
@@ -262,7 +261,7 @@ export class NativeInlineHost {
         if (session.closed) return;
         if (output?.sequence !== message.sequence || output.mediaTime !== message.mediaTime ||
             output.mime !== 'image/png') fail('INVALID_PNG_OUTPUT');
-        inspectPng(output.dataUrl, output.width, output.height, this.maxFrameBytes);
+        inspectNativePng(output.dataUrl, output.width, output.height, this.maxFrameBytes);
         this.emit('FRAME_OUT', message, { sequence: output.sequence, mediaTime: output.mediaTime,
           width: output.width, height: output.height, mime: 'image/png', dataUrl: output.dataUrl,
           ...(output.stats === undefined ? {} : { stats: sanitizeNativeStats(output.stats) }) });

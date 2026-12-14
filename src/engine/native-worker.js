@@ -3,6 +3,7 @@ import { TemporalPresenter } from './temporal-presenter.js';
 import { createNativeGpuRenderer } from './native-gpu-renderer.js';
 import { validateNativeService, nativeServiceFailure, classifyNativeServiceError, classifyNativeServiceClose } from './native-service-contract.js';
 
+let gpuStages = null;
 let output, context, connection, input, inputContext, body, frameId = 0, socket, pending, processingMs = 0, warmup = false;
 let directCopySupported = true;
 let temporal = null;
@@ -34,7 +35,7 @@ async function connect(model,transport='rgba') {
           const kind=SERVER_FAILURE_KINDS[value.errorCode]??'invalid-response';
           pending?.reject(serviceError(nativeServiceFailure(nativeBackend,kind,nativeModel)));
         } else if (value.error) pending?.reject(serviceError(classifyNativeServiceError(nativeBackend, value.error, nativeModel)));
-        else if (value.processingMs !== undefined) { processingMs = value.processingMs; warmup = value.warmup === true; reused=value.reused===true; }
+        else if (value.processingMs !== undefined) { processingMs = value.processingMs; gpuStages = value.gpu ?? null; warmup = value.warmup === true; reused=value.reused===true; }
         else pending?.resolve(value);
       } catch { pending?.reject(serviceError(nativeServiceFailure(nativeBackend, 'invalid-response', nativeModel))); }
     } else pending?.resolve(data);
@@ -152,7 +153,10 @@ self.onmessage = async ({ data }) => {
           lastPresentedImage=jpeg?null:image;
         }
       } finally {image.close?.();}
-      result = { inferenceMs: processingMs, warmup, compositor:gpu?'webgpu':'canvas2d', fluidVideo:!!data.fluidVideo,
+      result = { inferenceMs: gpuStages?.inferenceMs ?? processingMs, processingMs,
+        uploadMs: gpuStages?.uploadMs, preMs: gpuStages?.preMs, postMs: gpuStages?.postMs,
+        downloadMs: gpuStages?.downloadMs, cudaGraph: gpuStages?.graph,
+        roundTripMs: transportMs, outsideServerMs: Math.max(0, transportMs - processingMs), warmup, compositor:gpu?'webgpu':'canvas2d', fluidVideo:!!data.fluidVideo,
         sourceMethod:gpu?.sourceMethod,
         temporal:temporal?{...temporal.metrics}:null,
         captureMethod: copied ? 'VideoFrame.copyTo' : 'canvas',

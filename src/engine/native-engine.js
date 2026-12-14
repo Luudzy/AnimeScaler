@@ -34,6 +34,7 @@ function pngDataUrl(result, sequence, mediaTime, size) {
     if (type === 0x49454e44) { ended = length === 0 && offset === bytes.length; break; }
   }
   if (!hasPixels || !ended) invalid();
+  if (typeof bytes.toBase64 === 'function') return `data:image/png;base64,${bytes.toBase64()}`;
   // Chunk conversion avoids an argument-list overflow on large PNG frames.
   const chunks = [];
   for (let offset = 0; offset < bytes.length; offset += 32768) chunks.push(String.fromCharCode(...bytes.subarray(offset, offset + 32768)));

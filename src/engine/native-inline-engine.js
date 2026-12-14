@@ -26,6 +26,8 @@ export class NativeInlineEngine {
     this.closed = false;
     this.destroying = null;
     this.operationCount = 0;
+    this.mediaEpoch = 0;
+    this.invalidateMedia = () => { this.mediaEpoch++; };
   }
 
   exclusive(operation, messageType = 'UNKNOWN') {
@@ -69,6 +71,7 @@ export class NativeInlineEngine {
   async initialize({ video, settings, captureMode = 'direct', presenter, adaptiveLevel = 0 }) {
     if (this.client || this.closed) throw errorWithCode('NATIVE_SESSION_BUSY');
     this.video = video;
+    for (const event of ['seeking', 'emptied', 'loadstart']) video.addEventListener?.(event, this.invalidateMedia);
     this.settings = settings;
     this.captureMode = captureMode;
     this.presenter = presenter;
@@ -95,10 +98,15 @@ export class NativeInlineEngine {
         if (this.captureCanvas) { this.captureCanvas.width = 1; this.captureCanvas.height = 1; }
         this.captureContext = null;
         this.presenter = null;
+        this.detachMedia();
         this.video = null;
       }
       throw error;
     }
+  }
+
+  detachMedia() {
+    for (const event of ['seeking', 'emptied', 'loadstart']) this.video?.removeEventListener?.(event, this.invalidateMedia);
   }
 
   needsReconfigure(video, adaptiveLevel = this.adaptiveLevel) {
@@ -126,6 +134,10 @@ export class NativeInlineEngine {
 
   processFrame(video) {
     return this.exclusive(async generation => {
+      const epoch = this.mediaEpoch;
+      const sourceUrl = video.currentSrc;
+      const sameMedia = () => epoch === this.mediaEpoch && video.currentSrc === sourceUrl && !video.seeking;
+      if (!sameMedia()) return { dropped: true };
       const started = performance.now();
       const source = this.capture(video);
       const captureMs = performance.now() - started;
@@ -134,11 +146,13 @@ export class NativeInlineEngine {
       const output = await this.client.processFrame({ ...source, sequence, mediaTime });
       const received = performance.now();
       if (this.closed || generation !== this.generation) throw staleError(this, 'FRAME_IN', { sequence });
+      if (!sameMedia()) return { dropped: true };
       if (this.presenter) {
-        const isCurrent = () => !this.closed && generation === this.generation;
+        const isCurrent = () => !this.closed && generation === this.generation && sameMedia();
         await this.presenter.presentFrame(output, isCurrent);
       }
       if (this.closed || generation !== this.generation) throw staleError(this, 'FRAME_IN', { sequence });
+      if (!sameMedia()) return { dropped: true };
       const totalMs = performance.now() - started;
       const nativeStats = sanitizeNativeStats(output.stats);
       const stats = { ...nativeStats, totalMs, captureMs,
@@ -156,6 +170,7 @@ export class NativeInlineEngine {
 
   destroy() {
     if (this.destroying) return this.destroying;
+    this.detachMedia();
     this.closed = true;
     this.generation++;
     const client = this.client;

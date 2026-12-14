@@ -1,4 +1,4 @@
-import { inspectNativePng } from './native-host-client.js';
+import { decodePngBytes, inspectNativePng } from './native-host-client.js';
 
 export class VideoOverlay {
   constructor() {
@@ -60,9 +60,7 @@ export class VideoOverlay {
         throw Object.assign(new Error(code, { cause: error }), { code });
       }
       const encoded = frame.dataUrl.slice('data:image/png;base64,'.length);
-      const binary = atob(encoded);
-      const bytes = new Uint8Array(binary.length);
-      for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
+      const bytes = decodePngBytes(encoded);
       bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
       if (bitmap.width !== frame.width || bitmap.height !== frame.height) {
         throw Object.assign(new Error('INVALID_PNG_OUTPUT'), { code: 'INVALID_PNG_OUTPUT' });

@@ -156,3 +156,25 @@ test('NativeInlineEngine selects restricted capture label and reconfigures curre
   assert.deepEqual(state.calls.find(row => row[0] === 'start')[1].captureMode, 'restricted-png');
   assert.equal(state.calls.find(row => row[0] === 'configure')[1].adaptiveLevel, 2);
 });
+
+for (const event of ['seeking', 'emptied', 'loadstart']) {
+  test(`inline discards a late reply after ${event} and resumes on the new frame`, async () => {
+    const { engine, video, presenter, client, calls } = fixture();
+    const source = Object.assign(new EventTarget(), video);
+    await engine.initialize({ video: source, presenter, settings: { ...settings, backend: 'tensorrt', model: 'adore' } });
+    const original = client.processFrame;
+    client.processFrame = async frame => {
+      source.dispatchEvent(new Event(event));
+      return original(frame);
+    };
+    assert.deepEqual(await engine.processFrame(source), { dropped: true });
+    assert.equal(calls.filter(([kind]) => kind === 'present').length, 0);
+    client.processFrame = original;
+    await engine.processFrame(source);
+    assert.equal(calls.filter(([kind]) => kind === 'present').length, 1);
+    await engine.destroy();
+    const epoch = engine.mediaEpoch;
+    source.dispatchEvent(new Event(event));
+    assert.equal(engine.mediaEpoch, epoch);
+  });
+}

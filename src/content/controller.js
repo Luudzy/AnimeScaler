@@ -360,6 +360,11 @@ export class AnimeScalerController {
       }
       this.stats = await this.engine.processFrame(this.video);
       if (this.state !== 'running') return;
+      if (this.stats.dropped) {
+        this.overlay?.hide();
+        this.lastRenderedSourceTime = null;
+        return;
+      }
       this.lastRenderedSourceTime=sourceTime;
       if (this.displayTarget?.isConnected && !this.pausedFramePending) this.overlay?.show();
       this.noteProcessedFrame();

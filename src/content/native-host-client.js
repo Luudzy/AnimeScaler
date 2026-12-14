@@ -21,11 +21,12 @@ export function sanitizeNativeStats(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
   const stats = {};
   for (const key of ['inferenceMs', 'captureMs', 'renderMs', 'transportMs', 'workerMs',
+    'processingMs', 'roundTripMs', 'outsideServerMs', 'uploadMs', 'preMs', 'postMs', 'downloadMs',
     'workerRoundTripMs', 'workerOverheadMs', 'responseBytes', 'adaptiveLevel',
     'inputWidth', 'inputHeight', 'outputWidth', 'outputHeight', 'sourceWidth', 'sourceHeight']) {
     if (Number.isFinite(value[key]) && value[key] >= 0) stats[key] = value[key];
   }
-  for (const key of ['warmup', 'reused', 'repeated', 'fluidVideo']) {
+  for (const key of ['cudaGraph', 'warmup', 'reused', 'repeated', 'fluidVideo']) {
     if (typeof value[key] === 'boolean') stats[key] = value[key];
   }
   const enums = {
@@ -66,6 +67,15 @@ export function pngDataUrlError(dataUrl) {
   if (!encoded.length || encoded.length % 4 || !/^[A-Za-z0-9+/]*={0,2}$/.test(encoded)) return 'SOURCE_NOT_ISOLATED';
   const bytes = encoded.length / 4 * 3 - (encoded.endsWith('==') ? 2 : encoded.endsWith('=') ? 1 : 0);
   return bytes <= MAX_PNG_BYTES ? null : 'FRAME_TOO_LARGE';
+}
+
+// Only after inspectNativePng has bounded and validated the payload.
+export function decodePngBytes(encoded) {
+  if (typeof Uint8Array.fromBase64 === 'function') return Uint8Array.fromBase64(encoded);
+  const binary = atob(encoded);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
 }
 
 // Validate IHDR before any browser image decoder can allocate decoded pixels.
