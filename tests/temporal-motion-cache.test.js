@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { motionReuse } from '../src/engine/temporal-motion.js';
-import { motionReuse as baseline } from '../docs/motion-evidence-20261011/candidate-temporal-motion.js';
+import { motionReuse as baseline } from './fixtures/uncached-motion.js';
 
 function pattern(width,height,seed=1) {
   const out=new Uint8ClampedArray(width*height*4);

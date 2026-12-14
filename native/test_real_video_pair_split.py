@@ -192,7 +192,7 @@ class RealVideoPairSplitTests(unittest.TestCase):
             clips_root.mkdir()
             output = root / 'generated'
             self._make_clip_tree(clips_root, clip_count=7, frames_per_clip=25)
-            original_rename = os.rename
+            from prepare_real_video_pairs import _rename_directory_new as original_rename
 
             def create_racing_destination(source, destination):
                 destination = Path(destination)
@@ -201,7 +201,7 @@ class RealVideoPairSplitTests(unittest.TestCase):
                 sentinel.write_text('keep', encoding='utf-8')
                 return original_rename(source, destination)
 
-            with patch.object(os, 'rename', side_effect=create_racing_destination):
+            with patch('prepare_real_video_pairs._rename_directory_new', side_effect=create_racing_destination):
                 with self.assertRaises((FileExistsError, OSError)):
                     self._run_cli(clips_root, output)
 

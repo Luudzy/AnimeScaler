@@ -12,7 +12,7 @@ class V2DatasetProtocolTests(unittest.TestCase):
     def test_foreign_absolute_checkpoint_path_maps_only_matching_run_attempt_and_step(self):
         from zenkai_v2_dataset_protocol import checkpoint_index_key
         foreign = r'C:\Users\other\AnimeScaler\models\zenkai\experiments\zenkai-ablation-skip-v2-dataset-1k\attempts\attempt-1\step-1000-training-state.pt'
-        self.assertEqual(checkpoint_index_key(foreign, 1000, 1), r'attempts\attempt-1\step-1000-training-state.pt')
+        self.assertEqual(checkpoint_index_key(foreign, 1000, 1), str(Path('attempts', 'attempt-1', 'step-1000-training-state.pt')))
         for wrong in (
             foreign.replace('zenkai-ablation-skip-v2-dataset-1k', 'another-run'),
             foreign.replace('attempt-1', 'attempt-2'),

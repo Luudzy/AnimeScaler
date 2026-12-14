@@ -50,8 +50,11 @@ export async function setupModels(modelList = models, {
     }
     const temp = `${target}.${randomUUID()}.download`;
     console.log(`[models] downloading ${model.name}`);
+    // Keep the deadline alive even if the transport has no open handles.
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const { signal } = controller;
     try {
-      const signal = AbortSignal.timeout(timeoutMs);
       let response;
       try {
         response = await fetchImpl(model.url, { redirect: 'follow', signal });
@@ -89,6 +92,8 @@ export async function setupModels(modelList = models, {
     } catch (error) {
       await rm(temp, { force: true });
       throw error;
+    } finally {
+      clearTimeout(timer);
     }
   }
 }
