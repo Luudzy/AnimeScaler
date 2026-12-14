@@ -284,6 +284,8 @@ class AdaptiveQualityController {
     this.overloadCount = 0;
     this.recoveryCount = 0;
     this.cooldown = 0;
+    this.rtxWindow = [];
+    this.holdUntilMs = 0;
   }
 
   reset(level = 0) {
@@ -292,9 +294,39 @@ class AdaptiveQualityController {
     this.overloadCount = 0;
     this.recoveryCount = 0;
     this.cooldown = 0;
+    this.rtxWindow = [];
+    this.holdUntilMs = 0;
   }
 
-  record(processMs, frameIntervalMs) {
+  record(processMs, frameIntervalMs, rtx = null) {
+    if (!Number.isFinite(rtx?.nowMs) || !Number.isFinite(processMs) || processMs < 0 ||
+        !Number.isFinite(frameIntervalMs) || frameIntervalMs <= 0) {
+      return this.recordLatency(processMs, frameIntervalMs);
+    }
+    // A single long frame must not start a cascade of engine switches.
+    this.rtxWindow.push(processMs);
+    if (this.rtxWindow.length > 60) this.rtxWindow.shift();
+    const sorted = this.rtxWindow.slice().sort((a, b) => a - b);
+    const p95 = sorted[Math.ceil(sorted.length * 0.95) - 1];
+    const p99 = sorted[Math.ceil(sorted.length * 0.99) - 1];
+    if (rtx.nowMs < this.holdUntilMs) {
+      return { changed:false, level:this.level, emaMs:this.emaMs, p95, p99 };
+    }
+    // Use the tail as a veto on recovery, never downscale on a percentile alone.
+    const pressure = Number.isFinite(rtx.freeRatio) && rtx.freeRatio >= 0 && rtx.freeRatio < .12;
+    const veto = pressure || (sorted.length >= 20 && p95 > frameIntervalMs * .9);
+    const before = this.level;
+    const result = this.recordLatency(processMs, frameIntervalMs, veto);
+    if (result.changed) {
+      this.holdUntilMs = rtx.nowMs + (result.level > before ? 1200 : 3000);
+      this.cooldown = 0;
+      this.rtxWindow.length = 0;
+      this.emaMs = null;
+    }
+    return { ...result, p95, p99 };
+  }
+
+  recordLatency(processMs, frameIntervalMs, vetoRecovery = false) {
     if (!Number.isFinite(processMs) || processMs < 0 || !Number.isFinite(frameIntervalMs) || frameIntervalMs <= 0) {
       return { changed: false, level: this.level, emaMs: this.emaMs };
     }
@@ -328,7 +360,7 @@ class AdaptiveQualityController {
         this.cooldown = this.cooldownSamples;
         return { changed: true, level: this.level, emaMs: this.emaMs };
       }
-    } else if (this.emaMs < frameIntervalMs * this.recoveryRatio) {
+    } else if (!vetoRecovery && this.emaMs < frameIntervalMs * this.recoveryRatio) {
       this.recoveryCount += 1;
       this.overloadCount = 0;
       if (this.recoveryCount >= this.recoverySamples && this.level > 0) {
@@ -2037,6 +2069,7 @@ function sanitizeNativeStats(value) {
   for (const key of ['cudaGraph', 'warmup', 'reused', 'repeated', 'fluidVideo']) {
     if (typeof value[key] === 'boolean') stats[key] = value[key];
   }
+  if (Number.isFinite(value.freeRatio) && value.freeRatio >= 0 && value.freeRatio <= 1) stats.freeRatio = value.freeRatio;
   const enums = {
     backend: ['rocm', 'tensorrt', 'opencl'], modelPrecision: ['native', 'fp16', 'fp32', 'int8'],
     layout: ['RGBA', 'NCHW', 'NHWC'], compositor: ['webgpu', 'canvas2d'],
@@ -3728,7 +3761,8 @@ class AnimeScalerController {
       }
 
       if (this.settings.adaptive && !this.stats.warmup && !this.stats.reused) {
-        const adaptive = this.adaptive.record(this.stats.totalMs, Math.max(this.lastFrameInterval, 1000 / this.settings.maxFps));
+        const adaptive = this.adaptive.record(this.stats.totalMs, Math.max(this.lastFrameInterval, 1000 / this.settings.maxFps),
+          this.settings.backend === 'tensorrt' ? { nowMs: performance.now(), freeRatio: this.stats.freeRatio } : null);
         if (adaptive.changed) {
           this.throughputGate?.reset();
           await this.engine.reconfigure(this.video, adaptive.level);

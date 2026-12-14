@@ -19,6 +19,7 @@ class CpuTorch:
 
     def __init__(self):
         self.cuda = Mock()
+        self.cuda.mem_get_info.return_value = (4096, 8192)
         self.cuda.stream.side_effect = lambda stream: nullcontext()
         self.cuda.graph.side_effect = lambda graph, stream: nullcontext()
         self.cuda.Event.side_effect = lambda **kw: Mock(elapsed_time=lambda other: 1.)

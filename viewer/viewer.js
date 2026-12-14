@@ -188,7 +188,8 @@ async function processCapturedFrame(now) {
     stats = await engine.processFrame(capture, crop);
     noteFrame();
     if (settings.adaptive && !stats.warmup && !stats.reused) {
-      const change = adaptive.record(stats.totalMs, targetFrameMs());
+      const change = adaptive.record(stats.totalMs, targetFrameMs(),
+        engine.backend === 'tensorrt' ? { nowMs: performance.now(), freeRatio: stats.freeRatio } : null);
       if (change.changed) await engine.reconfigure(capture, change.level, crop);
     }
     stage.classList.remove('error');
@@ -197,8 +198,9 @@ async function processCapturedFrame(now) {
     diagnostics.error(error);
     if (!String(error?.message).startsWith('CAPTURE_TARGET_') && ['rocm','tensorrt'].includes(engine?.backend)) {
       try {
+        const failed = engine.backend === 'tensorrt' ? 'TensorRT' : 'ROCm';
         await initializeEngine('webgpu');
-        setStatus('WebGPU ativo', 'ROCm interrompido; processamento transferido para WebGPU.');
+        setStatus('WebGPU ativo', failed + ' interrompido; processamento transferido para WebGPU.');
         return;
       } catch (fallbackError) { diagnostics.error(fallbackError); error = fallbackError; }
     }

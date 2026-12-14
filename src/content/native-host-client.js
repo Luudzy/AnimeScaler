@@ -29,6 +29,7 @@ export function sanitizeNativeStats(value) {
   for (const key of ['cudaGraph', 'warmup', 'reused', 'repeated', 'fluidVideo']) {
     if (typeof value[key] === 'boolean') stats[key] = value[key];
   }
+  if (Number.isFinite(value.freeRatio) && value.freeRatio >= 0 && value.freeRatio <= 1) stats.freeRatio = value.freeRatio;
   const enums = {
     backend: ['rocm', 'tensorrt', 'opencl'], modelPrecision: ['native', 'fp16', 'fp32', 'int8'],
     layout: ['RGBA', 'NCHW', 'NHWC'], compositor: ['webgpu', 'canvas2d'],

@@ -155,7 +155,7 @@ self.onmessage = async ({ data }) => {
       } finally {image.close?.();}
       result = { inferenceMs: gpuStages?.inferenceMs ?? processingMs, processingMs,
         uploadMs: gpuStages?.uploadMs, preMs: gpuStages?.preMs, postMs: gpuStages?.postMs,
-        downloadMs: gpuStages?.downloadMs, cudaGraph: gpuStages?.graph,
+        downloadMs: gpuStages?.downloadMs, cudaGraph: gpuStages?.graph, freeRatio: gpuStages?.freeRatio,
         roundTripMs: transportMs, outsideServerMs: Math.max(0, transportMs - processingMs), warmup, compositor:gpu?'webgpu':'canvas2d', fluidVideo:!!data.fluidVideo,
         sourceMethod:gpu?.sourceMethod,
         temporal:temporal?{...temporal.metrics}:null,

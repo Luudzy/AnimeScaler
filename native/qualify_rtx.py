@@ -95,7 +95,7 @@ def measure(renderer, model, size, target, seconds, graphs, cuda):
     started = time.perf_counter()
     while not samples.count or time.perf_counter() - started < seconds:
         response, ms = render(renderer, pixels, samples.count+8, model, target)
-        stages = {k: v for k, v in renderer.last_gpu.items() if k != 'graph'}
+        stages = {k: v for k, v in renderer.last_gpu.items() if k not in ('graph', 'freeRatio')}
         samples.add(dict(rendererMs=ms, **stages))
         if samples.count % 30 == 1:
             min_free = min(min_free, cuda.mem_get_info()[0])

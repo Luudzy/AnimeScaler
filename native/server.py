@@ -289,7 +289,11 @@ class Renderer:
             allowed = meta.capture_graph or meta.capture_graph_max_pixels >= height * width
             stages = self.lane.process(self.model.backend.model, incoming, shape,
                                        3 if transport == 'rgb' else 4, allowed)
-            self.last_gpu = {**stages, 'graph': self.lane.graph is not None}
+            if time.monotonic() >= getattr(self, 'next_memory_sample', 0):
+                free, total = torch.cuda.mem_get_info()
+                self.free_ratio = free / total
+                self.next_memory_sample = time.monotonic() + 2
+            self.last_gpu = {**stages, 'graph': self.lane.graph is not None, 'freeRatio': self.free_ratio}
             self.host_input, self.host_output = self.lane.source, self.lane.result
             self.shape = shape
             body = self.encode_output(frame_id, ow, oh, transport)

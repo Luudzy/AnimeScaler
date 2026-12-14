@@ -389,7 +389,8 @@ export class AnimeScalerController {
       }
 
       if (this.settings.adaptive && !this.stats.warmup && !this.stats.reused) {
-        const adaptive = this.adaptive.record(this.stats.totalMs, Math.max(this.lastFrameInterval, 1000 / this.settings.maxFps));
+        const adaptive = this.adaptive.record(this.stats.totalMs, Math.max(this.lastFrameInterval, 1000 / this.settings.maxFps),
+          this.settings.backend === 'tensorrt' ? { nowMs: performance.now(), freeRatio: this.stats.freeRatio } : null);
         if (adaptive.changed) {
           this.throughputGate?.reset();
           await this.engine.reconfigure(this.video, adaptive.level);
